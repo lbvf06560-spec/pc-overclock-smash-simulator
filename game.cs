@@ -1,103 +1,430 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
+using System.Linq;
+using System.Media;
+using System.Text;
 using System.Windows.Forms;
 
-public class PCSim : Form {
-    class Gpu { public string N; public int Tdp, Pwr; public double MaxV; public Gpu(string n, int t, int p, double v){ N=n; Tdp=t; Pwr=p; MaxV=v; } }
-    class Part { public string Id, N; public double Hp=100; public bool Ins=true; public Rectangle R; public Color C; public Part(string i, string n, int x, int y, int w, int h, Color c){ Id=i; N=n; R=new Rectangle(x,y,w,h); C=c; } }
-    class Pt { public float X, Y, Vx, Vy, Sz; public int Life; public Color C; }
+namespace PC_Simulator
+{
+    public class ShopItem
+    {
+        public string Id, Name;
+        public int Price, Pwr, Watts, MaxT;
+        public double MaxV;
+        public ShopItem(string id, string name, int price, int pwr, int w, int maxT, double maxV)
+        {
+            Id = id; Name = name; Price = price; Pwr = pwr; Watts = w; MaxT = maxT; MaxV = maxV;
+        }
+    }
 
-    List<Gpu> gpus = new List<Gpu> {
-        new Gpu("1995 NVIDIA NV1 (2MB)",10,1,1.35), new Gpu("1997 RIVA 128",15,3,1.35), new Gpu("1998 RIVA TNT",20,5,1.38),
-        new Gpu("1999 RIVA TNT2",25,8,1.40), new Gpu("1999 GeForce 256",30,12,1.40), new Gpu("2000 GeForce2 Ultra",35,18,1.42),
-        new Gpu("2001 GeForce3 Ti500",40,25,1.42), new Gpu("2002 GeForce4 Ti4600",50,35,1.45), new Gpu("2003 FX 5800 Ultra",75,45,1.45),
-        new Gpu("2004 GeForce 6800",85,65,1.45), new Gpu("2005 GeForce 7800",95,90,1.48), new Gpu("2006 8800 GTX",155,140,1.48),
-        new Gpu("2008 GTX 280",236,220,1.45), new Gpu("2010 GTX 480 (Печка)",250,290,1.38), new Gpu("2012 GTX 680",195,430,1.42),
-        new Gpu("2014 GTX 980 Ti",250,760,1.42), new Gpu("2016 GTX 1060 6GB",120,720,1.40), new Gpu("2017 GTX 1080 Ti",250,1150,1.40),
-        new Gpu("2018 RTX 2080 Ti",260,1450,1.38), new Gpu("2020 RTX 3060 12GB",170,1250,1.36), new Gpu("2020 RTX 3080",320,1950,1.35),
-        new Gpu("2022 RTX 4080",320,2850,1.34), new Gpu("2022 RTX 4090",450,3750,1.34), new Gpu("2025 RTX 5080",360,3650,1.32),
-        new Gpu("2025 RTX 5090 (32GB)",575,5200,1.32)
-    };
-    List<Part> parts = new List<Part>();
-    List<Pt> pts = new List<Pt>();
-    Random rnd = new Random();
-    ComboBox cbGpu = new ComboBox(), cbPsu = new ComboBox();
-    TrackBar tbVolt = new TrackBar(), tbLoad = new TrackBar(), tbFan = new TrackBar();
-    Label lblStats = new Label(), lblVolt = new Label(), lblLoad = new Label(), lblFan = new Label();
-    ListBox lbLog = new ListBox();
-    PictureBox pb = new PictureBox();
-    string tool = "ins"; bool run = true; double temp = 36; int watts = 60, fps = 0, psuW = 650; float fanAng = 0;
+    public class Part
+    {
+        public string Id, Name;
+        public Rectangle R;
+        public Color C;
+        public bool Ins = true;
+        public int Hp = 100, Watts = 30, MaxT = 90, Pwr = 20;
+        public double Temp = 35, MaxV = 1.45;
+        public Part(string id, string name, Rectangle r, Color c, int w, int maxT, double maxV, int pwr)
+        {
+            Id = id; Name = name; R = r; C = c; Watts = w; MaxT = maxT; MaxV = maxV; Pwr = pwr;
+        }
+    }
 
-    public PCSim() {
-        Text = "PC Overclock Simulator"; Size = new Size(1220, 680); BackColor = Color.FromArgb(13,17,23); ForeColor = Color.White; StartPosition = FormStartPosition.CenterScreen;
-        parts.Add(new Part("glass","Боковое стекло",30,20,440,380,Color.FromArgb(40,120,200,255)));
-        parts.Add(new Part("mobo","Мат. плата Z790",55,40,270,240,Color.FromArgb(27,38,49)));
-        parts.Add(new Part("cpu","Процессор + Кулер",140,70,85,80,Color.FromArgb(46,64,83)));
-        parts.Add(new Part("ram","ОЗУ 32 ГБ",245,65,36,95,Color.FromArgb(31,97,141)));
-        parts.Add(new Part("gpu","Видеокарта",70,190,240,55,Color.FromArgb(118,185,0)));
-        parts.Add(new Part("psu","Блок питания",55,300,150,70,Color.FromArgb(33,47,60)));
-        parts.Add(new Part("ssd","NVMe SSD",225,310,105,45,Color.FromArgb(17,120,100)));
-        lblStats.SetBounds(15,10,1170,28); lblStats.Font = new Font("Segoe UI",11,FontStyle.Bold); lblStats.ForeColor = Color.FromArgb(118,185,0); Controls.Add(lblStats);
-        cbGpu.SetBounds(15,50,270,28); cbGpu.DropDownStyle = ComboBoxStyle.DropDownList;
-        foreach(var g in gpus) cbGpu.Items.Add(g.N);
-        cbGpu.SelectedIndex = gpus.Count - 1;
-        cbGpu.SelectedIndexChanged += (s,e) => { parts[4].N = gpus[cbGpu.SelectedIndex].N; parts[4].Hp = 100; parts[4].Ins = true; temp = 38; Log("Установлена " + parts[4].N); };
-        Controls.Add(cbGpu);
-        lblVolt.SetBounds(15,90,270,20); Controls.Add(lblVolt);
-        tbVolt.SetBounds(15,110,270,35); tbVolt.Minimum=70; tbVolt.Maximum=220; tbVolt.Value=100; tbVolt.TickStyle=TickStyle.None; Controls.Add(tbVolt);
-        lblLoad.SetBounds(15,150,270,20); Controls.Add(lblLoad);
-        tbLoad.SetBounds(15,170,270,35); tbLoad.Minimum=0; tbLoad.Maximum=100; tbLoad.Value=20; tbLoad.TickStyle=TickStyle.None; Controls.Add(tbLoad);
-        lblFan.SetBounds(15,210,270,20); Controls.Add(lblFan);
-        tbFan.SetBounds(15,230,270,35); tbFan.Minimum=0; tbFan.Maximum=100; tbFan.Value=50; tbFan.TickStyle=TickStyle.None; Controls.Add(tbFan);
-        cbPsu.SetBounds(15,275,270,28); cbPsu.DropDownStyle = ComboBoxStyle.DropDownList;
-        cbPsu.Items.AddRange(new object[]{"БП 300W (Офисный)","БП 650W (Bronze)","БП 1000W (Gold)","БП 1600W (Titanium)"});
-        cbPsu.SelectedIndex = 1;
-        cbPsu.SelectedIndexChanged += (s,e) => { int[] w={300,650,1000,1600}; psuW=w[cbPsu.SelectedIndex]; parts[5].Hp=100; parts[5].Ins=true; Log("БП: "+psuW+"W"); };
-        Controls.Add(cbPsu);
-        AddBtn("Старт / Стоп",15,315,130,() => { run=!run; Log(run?"Тест запущен":"Пауза"); });
-        AddBtn("Сброс частот",155,315,130,() => { tbVolt.Value=100; tbLoad.Value=20; tbFan.Value=50; Log("Сброс"); });
-        lbLog.SetBounds(15,355,270,260); lbLog.BackColor=Color.FromArgb(9,12,16); lbLog.ForeColor=Color.LightGray; Controls.Add(lbLog);
-        pb.SetBounds(300,50,720,430); pb.BackColor=Color.FromArgb(9,12,16); pb.Paint += DrawPC; pb.MouseClick += ClickPC; Controls.Add(pb);
-        AddBtn("Осмотр",300,490,105,() => tool="ins"); AddBtn("Снять",415,490,115,() => tool="uns");
-        AddBtn("Молоток",540,490,105,() => tool="ham"); AddBtn("Лом",655,490,95,() => tool="crw");
-        AddBtn("Разнести ПК",760,490,125,() => { foreach(var p in parts) if(p.Ins && p.Hp>0) Dmg(p,100,"разнос"); });
-        AddBtn("Починить всё",895,490,125,() => { foreach(var p in parts){ p.Hp=100; p.Ins=true; } temp=35; Log("Починено!"); });
-        AddBtn("Стекло +/-",1035,50,155,() => Toggle(0)); AddBtn("GPU +/-",1035,90,155,() => Toggle(4));
-        AddBtn("ОЗУ +/-",1035,130,155,() => Toggle(3)); AddBtn("CPU +/-",1035,170,155,() => Toggle(2));
-        AddBtn("SSD +/-",1035,210,155,() => Toggle(6)); AddBtn("БП +/-",1035,250,155,() => Toggle(5));
-        parts[4].N = gpus[cbGpu.SelectedIndex].N;
-        Timer t1 = new Timer { Interval = 250 }; t1.Tick += SimTick; t1.Start();
-        Timer t2 = new Timer { Interval = 30 }; t2.Tick += (s,e) => pb.Invalidate(); t2.Start();
-        Log("Готово! Крути ползунки или бери молоток.");
+    public class Pt { public double X, Y, Vx, Vy; public int Sz, Life; public Color C; }
+
+    public class PCSim : Form
+    {
+        int money = 15000, fps = 0, watts = 0;
+        double fanAng = 0;
+        bool run = false, soundOn = true;
+        string tool = "ins";
+        List<string> usedPromos = new List<string>();
+        Random rnd = new Random();
+        List<Part> parts = new List<Part>();
+        List<ShopItem> catalog = new List<ShopItem>();
+        List<ShopItem> owned = new List<ShopItem>();
+        List<Pt> pts = new List<Pt>();
+        Panel pnlMenu = new Panel(), pnlGame = new Panel();
+        TrackBar tbVolt, tbLoad, tbFan;
+        Label lblStats, lblVolt, lblLoad, lblFan, lblMoney;
+        ListBox lbLog;
+        PictureBox pb;
+
+        public PCSim()
+        {
+            Text = "PC Overclock & Smash Simulator v0.0.2.1";
+            Size = new Size(1040, 690);
+            StartPosition = FormStartPosition.CenterScreen;
+            BackColor = Color.FromArgb(24, 26, 32);
+            ForeColor = Color.White;
+            Font = new Font("Segoe UI", 9f);
+            BuildMenu();
+            BuildGame();
+            LoadGame();
+            pnlGame.Visible = false;
+            Controls.Add(pnlMenu);
+            Controls.Add(pnlGame);
+            KeyPreview = true;
+            KeyDown += (s, e) => { if (e.KeyCode == Keys.F12) OpenDevCheats(); };
+            FormClosing += (s, e) => SaveGame();
+        }
+
+        string GetSavePath()
+        {
+            string dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "PC_Overclock_Sim");
+            if (!Directory.Exists(dir)) Directory.CreateDirectory(dir);
+            return Path.Combine(dir, "save.txt");
+        }
+
+        void SaveGame()
+        {
+            try
+            {
+                
+List<string> lines = new List<string>();
+                lines.Add("PROMO=" + string.Join(",", usedPromos.ToArray()));
+                lines.Add("MONEY=" + money);
+                foreach (var p in parts)
+                    lines.Add(string.Format(System.Globalization.CultureInfo.InvariantCulture, "PART={0}|{1}|{2}|{3}|{4}|{5}|{6}|{7}", p.Id, p.Name, p.Pwr, p.Watts, p.MaxT, p.MaxV, p.Hp, p.Ins ? 1 : 0));
+                foreach (var o in owned)
+                    lines.Add("OWN=" + o.Name);
+                File.WriteAllLines(GetSavePath(), lines.ToArray(), Encoding.UTF8);
+            }
+            catch (Exception ex) { MessageBox.Show("Ошибка сохранения: " + ex.Message); }
+        }
+
+        void LoadGame()
+        {
+            try
+            {
+                string path = GetSavePath();
+                if (!File.Exists(path)) return;
+                owned.Clear();
+                foreach (string line in File.ReadAllLines(path, Encoding.UTF8))
+                {
+                    if (line.StartsWith("MONEY=")) int.TryParse(line.Substring(6), out money);
+                    else if (line.StartsWith("PROMO=")) usedPromos = new List<string>(line.Substring(6).Split(new char[] { ',' }, StringSplitOptions.RemoveEmptyEntries));
+                    else if (line.StartsWith("PART="))
+                    {
+                        string[] d = line.Substring(5).Split('|');
+                        var s = parts.FirstOrDefault(x => x.Id == d[0]);
+                        if (s != null && d.Length >= 8)
+                        {
+                            s.Name = d[1]; s.Pwr = int.Parse(d[2]); s.Watts = int.Parse(d[3]);
+                            s.MaxT = int.Parse(d[4]); s.MaxV = double.Parse(d[5], System.Globalization.CultureInfo.InvariantCulture);
+                            s.Hp = int.Parse(d[6]); s.Ins = d[7] == "1";
+                        }
+                    }
+                    else if (line.StartsWith("OWN="))
+                    {
+                        var item = catalog.FirstOrDefault(x => x.Name == line.Substring(4));
+                        if (item != null) owned.Add(item);
+                    }
+                }
+                lblMoney.Text = string.Format("Баланс: {0:N0} ₽", money);
+                pb.Invalidate();
+                Log("Сохранение загружено!");
+            }
+            catch { }
+        }
+        void ResetSave()
+        {
+
+            try { File.Delete(GetSavePath()); } catch { }
+usedPromos.Clear();
+
+        }
+
+        void OpenDevCheats()
+        {
+            Form df = new Form { Text = "Dev Console", Size = new Size(360, 355), BackColor = Color.FromArgb(20, 24, 30), ForeColor = Color.White, StartPosition = FormStartPosition.CenterParent };
+            Label l1 = new Label { Text = "Пароль разработчика:", Bounds = new Rectangle(15, 12, 310, 18) };
+            TextBox tbPass = new TextBox { Bounds = new Rectangle(15, 32, 310, 24), PasswordChar = '*' };
+
+            Label l2 = new Label { Text = "Сумма начисления / награда промокода (₽):", Bounds = new Rectangle(15, 64, 310, 18) };
+            TextBox tbSum = new TextBox { Bounds = new Rectangle(15, 84, 310, 24), Text = "50000" };
+
+            Button bOk = new Button { Text = "💰 Начислить деньги себе", Bounds = new Rectangle(15, 116, 310, 32), BackColor = Color.SeaGreen, FlatStyle = FlatStyle.Flat };
+            bOk.Click += (s, e) => {
+                if (!CheckDevPass(tbPass.Text)) return;
+                int add;
+                if (int.TryParse(tbSum.Text, out add)) {
+                    money += add;
+                    lblMoney.Text = string.Format("Баланс: {0:N0} ₽", money);
+                    SaveGame();
+                    Log(string.Format("[DEV] Выдано {0:N0} ₽", add));
+                    df.Close();
+                } else MessageBox.Show("Введи число цифрами!");
+            };
+
+            Label l3 = new Label { Text = "Новый промокод для игроков:", Bounds = new Rectangle(15, 158, 310, 18) };
+            TextBox tbNewPromo = new TextBox { Bounds = new Rectangle(15, 178, 310, 24), Text = "RTX_GIFT" };
+
+            Label l4 = new Label { Text = "Подарочная деталь в промокод (необязательно):", Bounds = new Rectangle(15, 208, 310, 18) };
+            ComboBox cbGift = new ComboBox { Bounds = new Rectangle(15, 228, 310, 24), DropDownStyle = ComboBoxStyle.DropDownList };
+            cbGift.Items.Add("Без детали");
+            foreach (var c in catalog) cbGift.Items.Add(c.Name);
+            cbGift.SelectedIndex = 0;
+
+            Button bGen = new Button { Text = "🔑 Скопировать строку для promos.txt", Bounds = new Rectangle(15, 264, 310, 34), BackColor = Color.DarkOrchid, FlatStyle = FlatStyle.Flat };
+            bGen.Click += (s, e) => {
+                if (!CheckDevPass(tbPass.Text)) return;
+                string pCode = tbNewPromo.Text.Trim().ToUpper();
+                if (string.IsNullOrEmpty(pCode)) return;
+                string gift = cbGift.SelectedIndex > 0 ? cbGift.SelectedItem.ToString() : "";
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                {
+                    string pHash = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(pCode))).Replace("-", "");
+                    string line = string.Format("{0}={1}|{2}", pHash, tbSum.Text.Trim(), gift);
+                    Clipboard.SetText(line);
+                    MessageBox.Show("Скопировано в буфер обмена:\n\n" + line + "\n\nВставь (Ctrl+V) в promos.txt на GitHub!", "Хеш промокода готов");
+                }
+            };
+
+            df.Controls.AddRange(new Control[] { l1, tbPass, l2, tbSum, bOk, l3, tbNewPromo, l4, cbGift, bGen });
+            df.ShowDialog(this);
+        }
+
+        bool CheckDevPass(string input)
+        {
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            {
+                string hash = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(input))).Replace("-", "");
+                if (hash != "ВСТАВЬ_СЮДА_СВОЙ_ТОЧНЫЙ_ХЕШ_ОТ_ПАРОЛЯ")
+                {
+                    MessageBox.Show("Неверный пароль!", "Доступ запрещён");
+                    return false;
+                }
+                return true;
+            }
+        }
+
+        void BuildMenu()
+        {
+            pnlMenu.Dock = DockStyle.Fill;
+            pnlMenu.BackColor = Color.FromArgb(14, 17, 22);
+            Label title = new Label { Text = "PC OVERCLOCK & SMASH SIMULATOR", Bounds = new Rectangle(120, 50, 800, 55), Font = new Font("Segoe UI", 26f, FontStyle.Bold), ForeColor = Color.FromArgb(118, 185, 0), TextAlign = ContentAlignment.MiddleCenter };
+            Label sub = new Label { Text = "ВЕРСИЯ 0.0.2.3  |  ПРОМОКОДЫ И АВТОСОХРАНЕНИЕ", Bounds = new Rectangle(120, 108, 800, 28), Font = new Font("Consolas", 11f), ForeColor = Color.Silver, TextAlign = ContentAlignment.MiddleCenter };
+            pnlMenu.Controls.AddRange(new Control[] { title, sub });
+
+            AddMenuBtn("▶  ИГРАТЬ", 380, 160, Color.SeaGreen, () => { pnlMenu.Visible = false; pnlGame.Visible = true; if (soundOn) SystemSounds.Asterisk.Play(); });
+            Button bSnd = AddMenuBtn("🔊  ЗВУК: ВКЛ", 380, 214, Color.FromArgb(40, 48, 60), null);
+            bSnd.Click += (s, e) => { soundOn = !soundOn; bSnd.Text = soundOn ? "🔊  ЗВУК: ВКЛ" : "🔇  ЗВУК: ВЫКЛ"; };
+            AddMenuBtn("🎁  ПРОМОКОД", 380, 268, Color.DarkOrchid, () => OpenPromo());
+            AddMenuBtn("⭐  ОТЗЫВЫ ИГРОКОВ", 380, 322, Color.RoyalBlue, () => OpenReviews());
+            AddMenuBtn("🔄  СБРОС ПРОГРЕССА", 380, 376, Color.DarkGoldenrod, () => ResetSave());
+            AddMenuBtn("ℹ  ОБ ИГРЕ", 380, 430, Color.DarkSlateBlue, () => MessageBox.Show("PC Overclock & Smash Simulator v0.0.2.3\n\n• Прогресс автоматически сохраняется и переносится между версиями\n• Система одноразовых промокодов\n• Магазин комплектующих, разгон и разрушения", "Об игре"));
+            AddMenuBtn("✖  ВЫХОД", 380, 484, Color.Firebrick, () => { SaveGame(); Close(); });
+        }
+
+        Button AddMenuBtn(string txt, int x, int y, Color c, Action act)
+        {
+            Button b = new Button { Text = txt, Bounds = new Rectangle(x, y, 260, 46), BackColor = c, ForeColor = Color.White, Font = new Font("Segoe UI", 11.5f, FontStyle.Bold), FlatStyle = FlatStyle.Flat };
+            if (act != null) b.Click += (s, e) => act();
+            pnlMenu.Controls.Add(b);
+            return b;
+        }
+
+        void OpenPromo()
+        {
+            Form pf = new Form { Text = "Активация промокода", Size = new Size(340, 165), BackColor = Color.FromArgb(20, 24, 30), ForeColor = Color.White, StartPosition = FormStartPosition.CenterParent };
+            Label l1 = new Label { Text = "Введите промокод из тг канала / новостей:", Bounds = new Rectangle(15, 15, 295, 20) };
+            TextBox tbCode = new TextBox { Bounds = new Rectangle(15, 40, 295, 24) };
+            Button bAct = new Button { Text = "Активировать", Bounds = new Rectangle(15, 76, 295, 32), BackColor = Color.DarkOrchid, FlatStyle = FlatStyle.Flat };
+            bAct.Click += (s, e) => {
+                string code = tbCode.Text.Trim().ToUpper();
+                if (string.IsNullOrEmpty(code)) return;
+                if (usedPromos.Contains(code)) { MessageBox.Show("Этот промокод уже активирован!"); return; }
+
+                int bonus = 0;
+                string giftPartName = "";
+                bool found = false;
+
+                try
+                {
+                    System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072;
+                    using (var sha = System.Security.Cryptography.SHA256.Create())
+                    using (var wc = new System.Net.WebClient { Encoding = Encoding.UTF8 })
+                    {
+                        string codeHash = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(code))).Replace("-", "");
+                        string data = wc.DownloadString("https://raw.githubusercontent.com/lbvf06560-spec/pc-overclock-smash-simulator/main/promos.txt");
+                        foreach (string line in data.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            string[] kv = line.Split('=');
+                            if (kv.Length == 2 && kv[0].Trim().ToUpper() == codeHash)
+                            {
+                                found = true;
+                                string[] rewards = kv[1].Split('|');
+                                int.TryParse(rewards[0].Trim(), out bonus);
+                                if (rewards.Length > 1) giftPartName = rewards[1].Trim();
+                            }
+                        }
+                    }
+                }
+                catch { MessageBox.Show("Не удалось связаться с сервером промокодов. Проверьте интернет!"); return; }
+
+                if (found)
+                {
+                    usedPromos.Add(code);
+                    string msg = "Промокод активирован!\n";
+                    if (bonus > 0)
+                    {
+                        money += bonus;
+                        lblMoney.Text = string.Format("Баланс: {0:N0} ₽", money);
+                        msg += string.Format("• Начислено: +{0:N0} ₽\n", bonus);
+                    }
+                    if (!string.IsNullOrEmpty(giftPartName))
+                    {
+                        var item = catalog.FirstOrDefault(x => x.Name.Equals(giftPartName, StringComparison.OrdinalIgnoreCase));
+                        if (item != null)
+                        {
+                            owned.Add(item);
+                            msg += "• Добавлено на склад: " + item.Name + "\n";
+                        }
+                    }
+                    SaveGame();
+                    MessageBox.Show(msg, "Подарок получен!");
+                    pf.Close();
+                }
+                else MessageBox.Show("Неверный промокод или он уже неактивен!");
+            };
+            pf.Controls.AddRange(new Control[] { l1, tbCode, bAct });
+            pf.ShowDialog(this);
+        }
+
+        void OpenReviews()
+        {
+            Form rf = new Form { Text = "Отзывы игроков — PC Overclock Simulator", Size = new Size(520, 460), BackColor = Color.FromArgb(20, 24, 30), ForeColor = Color.White, StartPosition = FormStartPosition.CenterParent };
+            Label l1 = new Label { Text = "Оценка:", Bounds = new Rectangle(20, 18, 80, 22) };
+            ComboBox cbRate = new ComboBox { Bounds = new Rectangle(100, 15, 210, 25), DropDownStyle = ComboBoxStyle.DropDownList };
+            cbRate.Items.AddRange(new object[] { "★★★★★ (5/5 — Топ!)", "★★★★☆ (4/5 — Круто)", "★★★☆☆ (3/5 — Норм)", "★★☆☆☆ (2/5 — Сыро)", "★☆☆☆☆ (1/5 — Сгорел ПК)" });
+            cbRate.SelectedIndex = 0;
+            TextBox tbName = new TextBox { Bounds = new Rectangle(20, 50, 460, 24), Text = "Игрок" };
+            TextBox tbText = new TextBox { Bounds = new Rectangle(20, 82, 460, 80), Multiline = true, Text = "Намайнил на RTX 5090 и сжёг её на 1.80V!" };
+            ListBox lbRev = new ListBox { Bounds = new Rectangle(20, 215, 460, 185), BackColor = Color.FromArgb(12, 15, 20), ForeColor = Color.LightGreen };
+            string revFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "reviews.txt");
+            if (File.Exists(revFile)) lbRev.Items.AddRange(File.ReadAllLines(revFile, Encoding.UTF8));
+            Button btnSend = new Button { Text = "Оставить отзыв", Bounds = new Rectangle(20, 172, 460, 32), BackColor = Color.SeaGreen, FlatStyle = FlatStyle.Flat };
+            btnSend.Click += (s, e) => {
+                string line = string.Format("[{0:dd.MM HH:mm}] {1} ({2}): {3}", DateTime.Now, tbName.Text, cbRate.Text.Substring(0, 5), tbText.Text.Replace("\r\n", " "));
+                File.AppendAllLines(revFile, new string[] { line }, Encoding.UTF8);
+                lbRev.Items.Add(line); tbText.Clear();
+                MessageBox.Show("Спасибо! Ваш отзыв сохранён.", "Отзыв принят");
+            };
+            rf.Controls.AddRange(new Control[] { l1, cbRate, tbName, tbText, btnSend, lbRev });
+            rf.ShowDialog(this);
+        }
+
+        void BuildGame()
+        {
+            pnlGame.Dock = DockStyle.Fill;
+            InitCatalog();
+            InitParts();
+            AddBtn("⬅ В меню", 12, 5, 95, Color.FromArgb(55, 65, 80), () => { SaveGame(); pnlGame.Visible = false; pnlMenu.Visible = true; });
+            AddBtn("⭐ Отзывы", 115, 5, 95, Color.DarkGoldenrod, () => OpenReviews());
+            lblMoney = new Label { Text = "Баланс: 15 000 ₽", Bounds = new Rectangle(520, 8, 185, 24), ForeColor = Color.LightGreen, Font = new Font("Segoe UI", 9.5f, FontStyle.Bold) };
+            AddBtn("Магазин", 710, 5, 95, Color.RoyalBlue, () => OpenShop());
+            AddBtn("Комплектующие", 810, 5, 120, Color.DarkSlateBlue, () => OpenInv());
+            AddBtn("Игры", 935, 5, 75, Color.SeaGreen, () => OpenGames());
+            pnlGame.Controls.Add(lblMoney);
+            pb = new PictureBox { Bounds = new Rectangle(12, 38, 670, 465), BackColor = Color.FromArgb(18, 20, 25) };
+            pb.Paint += DrawPC; pb.MouseClick += ClickPC; pnlGame.Controls.Add(pb);
+            lblStats = new Label { Bounds = new Rectangle(695, 40, 315, 45), ForeColor = Color.LightSkyBlue, Font = new Font("Consolas", 9.5f, FontStyle.Bold) };
+            lblVolt = new Label { Text = "Напряжение: 1.15 V", Bounds = new Rectangle(695, 86, 280, 18) };
+            tbVolt = new TrackBar { Bounds = new Rectangle(695, 104, 310, 42), Minimum = 80, Maximum = 180, Value = 115, TickStyle = TickStyle.None };
+            lblLoad = new Label { Text = "Нагрузка: 20%", Bounds = new Rectangle(695, 146, 280, 18) };
+            tbLoad = new TrackBar { Bounds = new Rectangle(695, 164, 310, 42), Minimum = 0, Maximum = 100, Value = 20, TickStyle = TickStyle.None };
+            lblFan = new Label { Text = "Кулеры: 50%", Bounds = new Rectangle(695, 206, 280, 18) };
+            tbFan = new TrackBar { Bounds = new Rectangle(695, 224, 310, 42), Minimum = 0, Maximum = 100, Value = 50, TickStyle = TickStyle.None };
+            pnlGame.Controls.AddRange(new Control[] { lblStats, lblVolt, tbVolt, lblLoad, tbLoad, lblFan, tbFan });
+            lblLoad.BringToFront(); lblFan.BringToFront();
+            AddBtn("Старт / Стоп", 695, 260, 150, Color.SeaGreen, () => Toggle());
+            AddBtn("Сброс частот", 855, 260, 150, Color.DimGray, () => { tbVolt.Value = 115; tbLoad.Value = 20; tbFan.Value = 50; Log("Частоты сброшены"); });
+            AddBtn("Осмотр", 695, 300, 98, Color.SteelBlue, () => tool = "ins");
+            AddBtn("Снять", 800, 300, 98, Color.SlateBlue, () => tool = "uns");
+            AddBtn("Молоток", 905, 300, 100, Color.DarkOrange, () => tool = "ham");
+            AddBtn("Лом", 695, 338, 98, Color.Firebrick, () => tool = "crw");
+            AddBtn("Разнести", 800, 338, 98, Color.Crimson, () => SmashAll());
+            AddBtn("Починить всё", 905, 338, 100, Color.Teal, () => RepairAll());
+            AddBtn("Стекло +/-", 695, 382, 98, Color.FromArgb(55, 65, 80), () => TogglePart("glass"));
+            AddBtn("GPU +/-", 800, 382, 98, Color.FromArgb(55, 65, 80), () => TogglePart("gpu"));
+            AddBtn("БП +/-", 905, 382, 100, Color.FromArgb(55, 65, 80), () => TogglePart("psu"));
+            AddBtn("CPU +/-", 695, 420, 98, Color.FromArgb(55, 65, 80), () => TogglePart("cpu"));
+            AddBtn("SSD +/-", 800, 420, 98, Color.FromArgb(55, 65, 80), () => TogglePart("ssd"));
+            AddBtn("ОЗУ +/-", 905, 420, 100, Color.FromArgb(55, 65, 80), () => TogglePart("ram"));
+            lbLog = new ListBox { Bounds = new Rectangle(12, 512, 995, 125), BackColor = Color.FromArgb(15, 17, 22), ForeColor = Color.LightGray };
+            pnlGame.Controls.Add(lbLog);
+            Log("v0.0.2.1 готова! Все покупки и деньги сохраняются автоматически.");
+            Timer t = new Timer { Interval = 50 }; t.Tick += SimTick; t.Start();
+        }
+        void AddBtn(string txt, int x, int y, int w, Color c, Action act) { Button b = new Button { Text = txt, Bounds = new Rectangle(x, y, w, 30), BackColor = c, FlatStyle = FlatStyle.Flat }; b.Click += (s, e) => act(); pnlGame.Controls.Add(b); }
+        void Log(string s) { lbLog.Items.Add(s); lbLog.TopIndex = lbLog.Items.Count - 1; }
+        void InitParts() {
+            parts.Add(new Part("mobo", "Мат. плата H510M", new Rectangle(45, 50, 250, 260), Color.FromArgb(45, 52, 62), 25, 85, 1.35, 10));
+            parts.Add(new Part("cpu", "Процессор Celeron + Кулер", new Rectangle(125, 85, 90, 90), Color.FromArgb(70, 80, 95), 58, 85, 1.38, 15));
+            parts.Add(new Part("ram", "ОЗУ DDR4 8GB", new Rectangle(235, 75, 24, 120), Color.FromArgb(40, 110, 80), 8, 75, 1.40, 12));
+            parts.Add(new Part("ssd", "NVMe SSD 256GB", new Rectangle(120, 195, 95, 26), Color.FromArgb(50, 90, 130), 6, 72, 1.50, 10));
+            parts.Add(new Part("gpu", "Видеокарта GT 1030 2GB", new Rectangle(55, 235, 225, 52), Color.FromArgb(55, 65, 80), 30, 85, 1.38, 12));
+            parts.Add(new Part("psu", "Блок питания 400W", new Rectangle(45, 330, 140, 85), Color.FromArgb(40, 44, 52), 400, 75, 1.40, 10));
+            parts.Add(new Part("glass", "Боковое стекло", new Rectangle(30, 35, 330, 395), Color.FromArgb(65, 130, 180, 220), 0, 100, 2.0, 0));
+        }
+        void InitCatalog() {
+            catalog.Add(new ShopItem("gpu", "GT 710 2GB", 3900, 6, 19, 80, 1.30)); catalog.Add(new ShopItem("gpu", "GT 1030 2GB", 7500, 12, 30, 85, 1.38));
+            catalog.Add(new ShopItem("gpu", "GTX 1060 6GB", 14500, 35, 120, 86, 1.42)); catalog.Add(new ShopItem("gpu", "GTX 1080 Ti 11GB", 22000, 58, 250, 88, 1.45));
+            catalog.Add(new ShopItem("gpu", "RTX 2080 Ti 11GB", 34000, 88, 250, 88, 1.48)); catalog.Add(new ShopItem("gpu", "RTX 3060 12GB", 31500, 76, 170, 86, 1.50));
+            catalog.Add(new ShopItem("gpu", "RTX 3090 24GB", 89000, 155, 350, 88, 1.52)); catalog.Add(new ShopItem("gpu", "RTX 4070 Super 12GB", 68000, 140, 220, 86, 1.55));
+            catalog.Add(new ShopItem("gpu", "RTX 4090 24GB", 195000, 230, 450, 85, 1.60)); catalog.Add(new ShopItem("gpu", "RTX 5080 16GB", 145000, 245, 360, 85, 1.62));
+            catalog.Add(new ShopItem("gpu", "RTX 5090 32GB", 265000, 320, 575, 85, 1.65)); catalog.Add(new ShopItem("gpu", "RX 7900 XTX 24GB", 108000, 190, 355, 88, 1.58));
+            catalog.Add(new ShopItem("cpu", "Core i3-12100F + Кулер", 8200, 38, 60, 92, 1.45)); catalog.Add(new ShopItem("cpu", "Ryzen 5 5600 + Башня", 11500, 55, 65, 95, 1.50));
+            catalog.Add(new ShopItem("cpu", "Ryzen 7 7800X3D + СЖО", 42000, 125, 120, 89, 1.55)); catalog.Add(new ShopItem("cpu", "Core i9-14900K + СЖО 360", 54000, 150, 253, 100, 1.62));
+            catalog.Add(new ShopItem("cpu", "Ryzen 9 9950X + СЖО 360", 69000, 165, 170, 95, 1.65));
+            catalog.Add(new ShopItem("mobo", "Мат. плата B550M Pro", 9800, 35, 35, 92, 1.55)); catalog.Add(new ShopItem("mobo", "Мат. плата Z790 Extreme", 31000, 70, 50, 100, 1.75));
+            catalog.Add(new ShopItem("mobo", "Мат. плата X870E Godlike", 68000, 95, 65, 105, 1.85));
+            catalog.Add(new ShopItem("ram", "DDR4 16GB 3200MHz", 3800, 30, 10, 80, 1.50)); catalog.Add(new ShopItem("ram", "DDR5 32GB 6000MHz", 11200, 65, 16, 85, 1.60));
+            catalog.Add(new ShopItem("ram", "DDR5 128GB 7200MHz RGB", 48000, 120, 30, 88, 1.72));
+            catalog.Add(new ShopItem("psu", "DeepCool 600W", 5400, 25, 600, 82, 1.50)); catalog.Add(new ShopItem("psu", "Titan Gold 850W", 12800, 45, 850, 88, 1.65));
+            catalog.Add(new ShopItem("psu", "Dark Power 1200W", 29500, 70, 1200, 92, 1.80)); catalog.Add(new ShopItem("psu", "ROG Thor 1600W", 64000, 95, 1600, 96, 1.95));
+            catalog.Add(new ShopItem("ssd", "NVMe SSD 500GB", 4200, 18, 6, 78, 1.55)); catalog.Add(new ShopItem("ssd", "NVMe SSD Samsung 990 2TB", 17500, 45, 9, 84, 1.70));
+        }
+        void TogglePart(string id) { if (run) { Log("Сначала останови ПК!"); return; } var p = parts.First(x => x.Id == id); p.Ins = !p.Ins; SaveGame(); Log((p.Ins ? "Установлено: " : "Снято: ") + p.Name); pb.Invalidate(); }
+        void Toggle() { if (!run) { if (parts.Any(p => p.Id != "glass" && (!p.Ins || p.Hp <= 0))) { Log("Нельзя запустить: не хватает детали!"); return; } run = true; Log("Тест запущен!"); } else { run = false; Log("Пауза"); } }
+        void SmashAll() { run = false; foreach (var p in parts) if (p.Ins) { p.Hp = 0; Spawn(p.R.X + p.R.Width / 2, p.R.Y + p.R.Height / 2, Color.OrangeRed, 15); } if (soundOn) SystemSounds.Hand.Play(); SaveGame(); Log("ПК разнесён!"); pb.Invalidate(); }
+        void RepairAll() { if (money < 1500) { Log("Нужно 1 500 ₽!"); return; } money -= 1500; lblMoney.Text = string.Format("Баланс: {0:N0} ₽", money); foreach (var p in parts) { p.Hp = 100; p.Temp = 35; } SaveGame(); Log("Починено за 1 500 ₽!"); pb.Invalidate(); }
+        void SimTick(object sender, EventArgs e) {
+            if (!pnlGame.Visible) return; double v = tbVolt.Value / 100.0; lblVolt.Text = string.Format("Напряжение: {0:F2} V", v); lblLoad.Text = string.Format("Нагрузка: {0}%", tbLoad.Value); lblFan.Text = string.Format("Кулеры: {0}%", tbFan.Value);
+            var psu = parts.First(x => x.Id == "psu"); int totScore = parts.Where(x => x.Id != "glass" && x.Ins && x.Hp > 0).Sum(x => x.Pwr);
+            if (!run) { fps = 0; watts = 0; foreach (var p in parts) if (p.Temp > 30) p.Temp -= 0.8; } else {
+                fanAng += 0.1 + tbFan.Value * 0.008; double loadF = 0.25 + (tbLoad.Value / 100.0) * 0.95, voltF = Math.Pow(v / 1.15, 2.0), coolF = 0.35 + (tbFan.Value / 100.0) * 0.85; int draw = 0;
+                foreach (var p in parts) { if (p.Id == "glass" || p.Id == "psu") continue; int pW = (int)(p.Watts * loadF * voltF); draw += pW; p.Temp += ((32 + (pW * 0.65) / coolF) - p.Temp) * 0.12; if (v > p.MaxV && rnd.Next(0, 100) < 12) { p.Hp = 0; run = false; if (soundOn) SystemSounds.Hand.Play(); SaveGame(); Spawn(p.R.X + 30, p.R.Y + 20, Color.Yellow, 20); Log("ПРОБОЙ: " + p.Name); } if (p.Temp >= p.MaxT) { p.Hp = 0; run = false; if (soundOn) SystemSounds.Hand.Play(); SaveGame(); Spawn(p.R.X + 30, p.R.Y + 20, Color.Red, 25); Log("ПЕРЕГРЕВ: " + p.Name); } }
+                watts = draw; psu.Temp += ((30 + (draw / (double)psu.Watts) * 42) - psu.Temp) * 0.12;
+                if (draw > psu.Watts) { psu.Hp -= 5; if (psu.Hp <= 0) { psu.Hp = 0; run = false; if (soundOn) SystemSounds.Hand.Play(); SaveGame(); Spawn(psu.R.X + 60, psu.R.Y + 40, Color.Orange, 30); Log("ВЗОРВАЛСЯ " + psu.Name); } }
+                fps = (int)(totScore * (0.4 + tbLoad.Value / 80.0) * (v / 1.15));
+            }
+            lblStats.Text = string.Format("FPS: {0} | Ватт: {1}/{2}W | GPU: {3:F0}°C\nCPU: {4:F0}°C | VRM: {5:F0}°C | БП: {6:F0}°C", fps, watts, psu.Watts, parts.First(x => x.Id == "gpu").Temp, parts.First(x => x.Id == "cpu").Temp, parts.First(x => x.Id == "mobo").Temp, psu.Temp);
+            for (int i = pts.Count - 1; i >= 0; i--) { pts[i].X += pts[i].Vx; pts[i].Y += pts[i].Vy; pts[i].Life--; if (pts[i].Life <= 0) pts.RemoveAt(i); } pb.Invalidate();
+        }
+        void Spawn(int x, int y, Color c, int n) { for (int i = 0; i < n; i++) pts.Add(new Pt { X = x, Y = y, Vx = (rnd.NextDouble() - 0.5) * 8, Vy = (rnd.NextDouble() - 0.5) * 8, Sz = rnd.Next(3, 7), Life = rnd.Next(12, 25), C = c }); }
+        void ClickPC(object sender, MouseEventArgs e) {
+            var glass = parts.First(x => x.Id == "glass");
+            for (int i = parts.Count - 1; i >= 0; i--) { var p = parts[i]; if (!p.Ins || !p.R.Contains(e.Location)) continue; if (p.Id != "glass" && glass.Ins && glass.Hp > 0 && (tool == "ham" || tool == "crw" || tool == "uns")) { Log("Сначала сними стекло!"); return; } if (tool == "ins") Log(string.Format("{0}: HP {1}% | T: {2:F1}°C", p.Name, p.Hp, p.Temp)); else if (tool == "uns") { if (run) { Log("Выключи ПК!"); return; } p.Ins = false; SaveGame(); Log("Снято: " + p.Name); } else if (tool == "ham") { p.Hp = Math.Max(0, p.Hp - 40); Spawn(e.X, e.Y, Color.Orange, 12); if (p.Hp == 0) run = false; SaveGame(); Log("Молоток: " + p.Name); } else if (tool == "crw") { p.Hp = 0; run = false; Spawn(e.X, e.Y, Color.Red, 20); SaveGame(); Log("Лом: " + p.Name); } pb.Invalidate(); return; }
+            foreach (var p in parts) if (!p.Ins && p.R.Contains(e.Location)) { p.Ins = true; SaveGame(); Log("Поставлено: " + p.Name); pb.Invalidate(); return; }
+        }
+        void DrawFan(Graphics g, int x, int y, int sz, Pen p) { g.FillEllipse(Brushes.Black, x, y, sz, sz); g.DrawEllipse(p, x, y, sz, sz); int cx = x + sz / 2, cy = y + sz / 2, r = sz / 2 - 3; for (int k = 0; k < 4; k++) { double a = fanAng + k * (Math.PI / 2); g.DrawLine(p, cx, cy, cx + (int)(Math.Cos(a) * r), cy + (int)(Math.Sin(a) * r)); } g.FillEllipse(Brushes.DimGray, cx - 4, cy - 4, 8, 8); }
+        void DrawPC(object sender, PaintEventArgs e) {
+            Graphics g = e.Graphics; g.DrawRectangle(Pens.DimGray, 30, 35, 330, 395); DrawFan(g, 315, 65, 38, Pens.DeepSkyBlue); DrawFan(g, 315, 115, 38, Pens.DeepSkyBlue); DrawFan(g, 315, 165, 38, Pens.DeepSkyBlue); DrawFan(g, 34, 70, 34, Pens.DeepSkyBlue);
+            foreach (var p in parts) { if (!p.Ins) continue; using (SolidBrush br = new SolidBrush(p.Hp <= 0 ? Color.FromArgb(40, 20, 20) : p.C)) g.FillRectangle(br, p.R); g.DrawRectangle(p.Temp > p.MaxT - 10 ? Pens.OrangeRed : Pens.Gray, p.R); if (p.Id != "glass") g.DrawString(string.Format("{0}\n{1:F0}°C | HP:{2}%", p.Name, p.Temp, p.Hp), Font, Brushes.White, p.R.X + 4, p.R.Y + 4); }
+            var cpu = parts.First(x => x.Id == "cpu"); if (cpu.Ins) DrawFan(g, 148, 126, 42, cpu.Hp > 0 ? Pens.LimeGreen : Pens.Red);
+            g.FillRectangle(Brushes.Black, 385, 65, 265, 180); g.DrawRectangle(Pens.Silver, 385, 65, 265, 180); g.FillRectangle(Brushes.DimGray, 495, 245, 45, 40);
+            if (run) g.DrawString(string.Format("BENCHMARK OK\nFPS: {0}\nPOWER: {1}W", fps, watts), new Font("Consolas", 11f, FontStyle.Bold), Brushes.LimeGreen, 405, 95); else g.DrawString("NO SIGNAL", new Font("Consolas", 13f, FontStyle.Bold), Brushes.Salmon, 455, 140);
+            foreach (var pt in pts) using (SolidBrush b = new SolidBrush(pt.C)) g.FillEllipse(b, (int)pt.X, (int)pt.Y, pt.Sz, pt.Sz);
+        }
+        void OpenShop() { Form f = new Form { Text = "Магазин", Size = new Size(470, 410), StartPosition = FormStartPosition.CenterParent, BackColor = Color.FromArgb(26, 28, 35), ForeColor = Color.White }; ListBox lb = new ListBox { Bounds = new Rectangle(12, 12, 430, 300), BackColor = Color.FromArgb(35, 38, 46), ForeColor = Color.White }; foreach (var c in catalog) lb.Items.Add(string.Format("{0} — {1:N0} ₽ ({2}W, {3}°C)", c.Name, c.Price, c.Watts, c.MaxT)); Button b = new Button { Text = "Купить", Bounds = new Rectangle(12, 322, 430, 38), BackColor = Color.RoyalBlue, FlatStyle = FlatStyle.Flat }; b.Click += (s, e) => { if (lb.SelectedIndex < 0) return; var item = catalog[lb.SelectedIndex]; if (money < item.Price) { MessageBox.Show("Мало денег!"); return; } money -= item.Price; lblMoney.Text = string.Format("Баланс: {0:N0} ₽", money); owned.Add(item); SaveGame(); Log("Куплено: " + item.Name); }; f.Controls.AddRange(new Control[] { lb, b }); f.ShowDialog(this); }
+        void OpenInv() { Form f = new Form { Text = "Склад", Size = new Size(430, 340), StartPosition = FormStartPosition.CenterParent, BackColor = Color.FromArgb(26, 28, 35), ForeColor = Color.White }; ListBox lb = new ListBox { Bounds = new Rectangle(12, 12, 390, 230), BackColor = Color.FromArgb(35, 38, 46), ForeColor = Color.White }; foreach (var o in owned) lb.Items.Add(o.Name); Button b = new Button { Text = "Установить", Bounds = new Rectangle(12, 252, 390, 38), BackColor = Color.DarkSlateBlue, FlatStyle = FlatStyle.Flat }; b.Click += (s, e) => { if (lb.SelectedIndex < 0) return; if (run) { MessageBox.Show("Останови ПК!"); return; } var item = owned[lb.SelectedIndex]; owned.RemoveAt(lb.SelectedIndex); var slot = parts.First(x => x.Id == item.Id); slot.Name = item.Name; slot.Pwr = item.Pwr; slot.Watts = item.Watts; slot.MaxT = item.MaxT; slot.MaxV = item.MaxV; slot.Hp = 100; slot.Temp = 35; slot.Ins = true; SaveGame(); pb.Invalidate(); Log("Установлено: " + item.Name); f.Close(); }; f.Controls.AddRange(new Control[] { lb, b }); f.ShowDialog(this); }
+        void OpenGames() { if (!run) { MessageBox.Show("Включи ПК!"); return; } int pwr = parts.Where(x => x.Id != "glass" && x.Ins && x.Hp > 0).Sum(x => x.Pwr); int reward = Math.Max(80, pwr * 4); Form f = new Form { Text = "Игры", Size = new Size(380, 250), StartPosition = FormStartPosition.CenterParent, BackColor = Color.FromArgb(20, 26, 30), ForeColor = Color.White }; Label l = new Label { Text = string.Format("Доход: +{0:N0} ₽", reward), Bounds = new Rectangle(15, 15, 335, 30), ForeColor = Color.LightGreen }; Button b1 = new Button { Text = string.Format("Майнинг (+{0:N0} ₽)", reward), Bounds = new Rectangle(15, 55, 335, 55), BackColor = Color.SeaGreen, FlatStyle = FlatStyle.Flat }; b1.Click += (s, e) => { if (!run) { f.Close(); return; } money += reward; parts.First(x => x.Id == "gpu").Temp += 2.0; lblMoney.Text = string.Format("Баланс: {0:N0} ₽", money); SaveGame(); }; Button b2 = new Button { Text = string.Format("Киберспорт (50% на +{0:N0} ₽)", reward * 4), Bounds = new Rectangle(15, 125, 335, 55), BackColor = Color.SlateBlue, FlatStyle = FlatStyle.Flat }; b2.Click += (s, e) => { if (!run) { f.Close(); return; } parts.First(x => x.Id == "cpu").Temp += 3.0; if (rnd.Next(0, 2) == 0) { money += reward * 4; lblMoney.Text = string.Format("Баланс: {0:N0} ₽", money); SaveGame(); MessageBox.Show("Победа! +" + (reward * 4) + " ₽"); } else MessageBox.Show("Поражение!"); }; f.Controls.AddRange(new Control[] { l, b1, b2 }); f.ShowDialog(this); }
+        [STAThread] public static void Main() { Application.EnableVisualStyles(); Application.Run(new PCSim()); }
     }
-    void AddBtn(string t, int x, int y, int w, Action a) { Button b = new Button { Text=t, BackColor=Color.FromArgb(33,38,45), FlatStyle=FlatStyle.Flat }; b.SetBounds(x,y,w,32); b.Click += (s,e) => a(); Controls.Add(b); }
-    void Toggle(int i) { parts[i].Ins = !parts[i].Ins; Log((parts[i].Ins?"Поставлено: ":"Снято: ") + parts[i].N); }
-    void Log(string m) { lbLog.Items.Add("> " + m); lbLog.TopIndex = lbLog.Items.Count - 1; }
-    bool Alive() { int[] r={1,2,3,4,5}; foreach(int i in r) if(!parts[i].Ins || parts[i].Hp<=0) return false; return true; }
-    void Spawn(int x, int y, Color c, int n) { for(int i=0;i<n;i++) pts.Add(new Pt{ X=x, Y=y, Vx=(float)(rnd.NextDouble()-0.5)*10, Vy=(float)(rnd.NextDouble()-0.5)*10-2, Sz=rnd.Next(3,7), Life=30, C=c }); }
-    void Dmg(Part p, double d, string r) { if(!p.Ins || p.Hp<=0) return; p.Hp = Math.Max(0, p.Hp - d); Spawn(p.R.X+p.R.Width/2, p.R.Y+p.R.Height/2, Color.Orange, 12); if(p.Hp==0){ Spawn(p.R.X+p.R.Width/2, p.R.Y+p.R.Height/2, Color.Red, 28); Log("СЛОМАНО: " + p.N + " (" + r + ")"); } }
-    void ClickPC(object s, MouseEventArgs e) { int[] ord = {0,4,3,2,6,5,1}; foreach(int i in ord) { Part p = parts[i]; if(p.Ins && p.R.Contains(e.Location)) { if(tool=="ins") Log(p.N + ": " + Math.Round(p.Hp) + "%"); else if(tool=="uns") { if(i!=0 && parts[0].Ins){ Log("Сначала сними стекло!"); return; } p.Ins=false; Log("Снято: "+p.N); } else if(tool=="ham") Dmg(p, 45, "молоток"); else if(tool=="crw") Dmg(p, 80, "лом"); return; } } }
-    void SimTick(object s, EventArgs e) {
-        double v = tbVolt.Value / 100.0; int l = tbLoad.Value, f = tbFan.Value; Gpu g = gpus[cbGpu.SelectedIndex];
-        lblVolt.Text = "Напряжение: " + v.ToString("0.00") + " V (Макс " + g.MaxV.ToString("0.00") + "V)"; lblLoad.Text = "Нагрузка: " + l + "%"; lblFan.Text = "Кулеры: " + f + "%";
-        bool al = Alive(); if(!al || !run) { temp = Math.Max(28, temp - 1.5); watts = al ? 35 : 0; fps = 0; lblStats.Text = "FPS: 0 | GPU: " + Math.Round(temp) + "°C | Ватт: " + watts + "W | " + (al?"ПРОСТОЙ":"СЛОМАН"); return; }
-        watts = (int)Math.Round(65 + g.Tdp * Math.Pow(v, 2.3) * (0.25 + (l/100.0)*0.85)); temp += ((32 + watts * 0.22 * (1.35 - f/125.0)) - temp) * 0.18;
-        fps = Math.Max(1, (int)Math.Round((g.Pwr * (l/40.0) * (1+(v-1)*0.55) * (temp>95?0.65:1)) / 4.0));
-        if(v > g.MaxV) { double o = (v - g.MaxV) * 28; Dmg(parts[4], o, "вольтаж " + v.ToString("0.00") + "V"); Dmg(parts[1], o*0.4, "пробой VRM"); }
-        if(temp > 105) { Dmg(parts[4], (temp-105)*0.6, "перегрев " + Math.Round(temp) + "°C"); Spawn(190, 215, Color.Gray, 3); }
-        if(watts > psuW) { Dmg(parts[5], (watts-psuW)*0.08, "перегрузка БП " + watts + "W/" + psuW + "W"); if(rnd.NextDouble()>0.6) Spawn(130, 330, Color.Orange, 5); }
-        lblStats.Text = "FPS: " + fps + " | GPU: " + Math.Round(temp) + "°C | Ватт: " + watts + "W | РАБОТАЕТ";
-    }
-    void DrawPC(object s, PaintEventArgs e) {
-        Graphics g = e.Graphics; g.FillRectangle(new SolidBrush(Color.FromArgb(20,25,32)), 25, 15, 450, 390); g.DrawRectangle(new Pen(Color.FromArgb(48,54,61), 3), 25, 15, 450, 390);
-        fanAng += (Alive() && run) ? (tbFan.Value / 15f + 2f) : 0;
-        for(int i=0; i<3; i++) { int cx = 420, cy = 85 + i*115; g.FillEllipse(Brushes.Black, cx-35, cy-35, 70, 70); g.DrawEllipse(new Pen(Alive()?Color.FromArgb(118,185,0):Color.DimGray, 2), cx-35, cy-35, 70, 70); for(int b=0; b<5; b++) { double a = (fanAng + b*72) * Math.PI / 180; g.DrawLine(new Pen(Alive()?Color.LimeGreen:Color.Gray, 4), cx, cy, cx+(float)Math.Cos(a)*28, cy+(float)Math.Sin(a)*28); } }
-        int[] ord = {1,2,3,6,5,4,0};
-        foreach(int i in ord) { Part p = parts[i]; if(!p.Ins) continue; if(i == 0) { if(p.Hp > 0) { g.FillRectangle(new SolidBrush(p.C), p.R); g.DrawRectangle(new Pen(Color.DeepSkyBlue, 2), p.R); } if(p.Hp < 100) for(int c=0; c<(100-p.Hp)/12; c++) g.DrawLine(Pens.White, p.R.X+100+c*25, p.R.Y+50, p.R.X+150+c*20, p.R.Y+300); } else { g.FillRectangle(new SolidBrush(p.Hp>0 ? p.C : Color.FromArgb(50,15,15)), p.R); if(i==4 && p.Hp>0 && temp>75) g.FillRectangle(new SolidBrush(Color.FromArgb(Math.Min(180,(int)((temp-75)*4)), 255, 50, 0)), p.R); g.DrawRectangle(new Pen(p.Hp>0 ? Color.Gray : Color.Red, 2), p.R); g.DrawString(p.N, new Font("Segoe UI", 8, FontStyle.Bold), Brushes.White, p.R.X+6, p.R.Y+6); g.DrawString(p.Hp>0 ? "HP: "+Math.Round(p.Hp)+"%" : "СГОРЕЛО / РАЗБИТО", new Font("Consolas", 8), p.Hp>30?Brushes.LightSkyBlue:Brushes.Salmon, p.R.X+6, p.R.Y+24); } }
-        g.FillRectangle(Brushes.Black, 495, 35, 205, 150); g.DrawRectangle(new Pen(Color.Gray, 2), 495, 35, 205, 150);
-        if(Alive() && run) { g.FillRectangle(new SolidBrush(Color.FromArgb(15,35,15)), 500, 40, 195, 140); g.DrawString("BENCHMARK OK", new Font("Consolas", 11, FontStyle.Bold), Brushes.LimeGreen, 535, 75); g.DrawString("FPS: " + fps + " | " + Math.Round(temp) + "°C", new Font("Consolas", 10), Brushes.LimeGreen, 525, 105); } else g.DrawString("NO SIGNAL", new Font("Consolas", 13, FontStyle.Bold), Brushes.Red, 550, 100);
-        for(int i=pts.Count-1; i>=0; i--) { Pt z=pts[i]; z.X+=z.Vx; z.Y+=z.Vy; z.Vy+=0.3f; z.Life--; g.FillEllipse(new SolidBrush(z.C), z.X, z.Y, z.Sz, z.Sz); if(z.Life<=0) pts.RemoveAt(i); }
-    }
-    [STAThread] static void Main() { Application.EnableVisualStyles(); Application.Run(new PCSim()); }
 }

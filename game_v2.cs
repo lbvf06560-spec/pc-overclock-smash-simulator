@@ -56,7 +56,7 @@ namespace PC_Simulator
 
         public PCSim()
         {
-            Text = "PC Overclock & Smash Simulator v0.0.2.1";
+            Text = "PC Overclock & Smash Simulator v0.0.2.4";
             Size = new Size(1040, 690);
             StartPosition = FormStartPosition.CenterScreen;
             BackColor = Color.FromArgb(24, 26, 32);
@@ -131,36 +131,40 @@ List<string> lines = new List<string>();
             }
             catch { }
         }
+
         void ResetSave()
         {
-
-            if (MessageBox.Show("Сбросить весь прогресс, деньги и купленные детали?", "Новая игра", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-            try { File.Delete(Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "save.txt")); } catch { }
-            money = 15000; owned.Clear(); parts.Clear(); run = false;
-            InitParts(); lblMoney.Text = "Баланс: 15 000 ₽"; pb.Invalidate();
-            MessageBox.Show("Прогресс сброшен!", "Готово");
+            if (MessageBox.Show("Сбросить весь прогресс, деньги, детали и промокоды?", "Новая игра", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
+            try
+            {
+                string path = GetSavePath();
+                if (File.Exists(path)) File.Delete(path);
+            }
+            catch { }
+            money = 15000;
+            owned.Clear();
+            usedPromos.Clear();
+            parts.Clear();
+            run = false;
+            InitParts();
+            lblMoney.Text = "Баланс: 15 000 ₽";
+            SaveGame();
+            pb.Invalidate();
+            MessageBox.Show("Прогресс полностью сброшен!", "Готово");
         }
 
         void OpenDevCheats()
         {
-            Form df = new Form { Text = "Dev Console", Size = new Size(340, 210), BackColor = Color.FromArgb(20, 24, 30), ForeColor = Color.White, StartPosition = FormStartPosition.CenterParent };
-            Label l1 = new Label { Text = "Пароль разработчика:", Bounds = new Rectangle(15, 15, 290, 20) };
-            TextBox tbPass = new TextBox { Bounds = new Rectangle(15, 38, 290, 24), PasswordChar = '*' };
-            Label l2 = new Label { Text = "Сумма для начисления (₽):", Bounds = new Rectangle(15, 72, 290, 20) };
-            TextBox tbSum = new TextBox { Bounds = new Rectangle(15, 95, 290, 24), Text = "500000" };
-            Button bOk = new Button { Text = "Начислить деньги", Bounds = new Rectangle(15, 130, 290, 32), BackColor = Color.SeaGreen, FlatStyle = FlatStyle.Flat };
+            Form df = new Form { Text = "Dev Console", Size = new Size(360, 355), BackColor = Color.FromArgb(20, 24, 30), ForeColor = Color.White, StartPosition = FormStartPosition.CenterParent };
+            Label l1 = new Label { Text = "Пароль разработчика:", Bounds = new Rectangle(15, 12, 310, 18) };
+            TextBox tbPass = new TextBox { Bounds = new Rectangle(15, 32, 310, 24), PasswordChar = '*' };
+
+            Label l2 = new Label { Text = "Сумма начисления / награда промокода (₽):", Bounds = new Rectangle(15, 64, 310, 18) };
+            TextBox tbSum = new TextBox { Bounds = new Rectangle(15, 84, 310, 24), Text = "50000" };
+
+            Button bOk = new Button { Text = "💰 Начислить деньги себе", Bounds = new Rectangle(15, 116, 310, 32), BackColor = Color.SeaGreen, FlatStyle = FlatStyle.Flat };
             bOk.Click += (s, e) => {
-                using (var sha = System.Security.Cryptography.SHA256.Create())
-                {
-                    byte[] bytes = sha.ComputeHash(Encoding.UTF8.GetBytes(tbPass.Text));
-                    string hash = BitConverter.ToString(bytes).Replace("-", "");
-                    if (hash != "110C0FEF5C163D5E2BCC29251B2C3D699FC38BDE068C60E5C4C895FC67BFDD5C")
-                    {
-                        Clipboard.SetText(hash);
-                        MessageBox.Show("Хеш скопирован в буфер обмена:\n" + hash, "Твой точный хеш");
-                        return;
-                    }
-                }
+                if (!CheckDevPass(tbPass.Text)) return;
                 int add;
                 if (int.TryParse(tbSum.Text, out add)) {
                     money += add;
@@ -170,8 +174,47 @@ List<string> lines = new List<string>();
                     df.Close();
                 } else MessageBox.Show("Введи число цифрами!");
             };
-            df.Controls.AddRange(new Control[] { l1, tbPass, l2, tbSum, bOk });
+
+            Label l3 = new Label { Text = "Новый промокод для игроков:", Bounds = new Rectangle(15, 158, 310, 18) };
+            TextBox tbNewPromo = new TextBox { Bounds = new Rectangle(15, 178, 310, 24), Text = "RTX_GIFT" };
+
+            Label l4 = new Label { Text = "Подарочная деталь в промокод (необязательно):", Bounds = new Rectangle(15, 208, 310, 18) };
+            ComboBox cbGift = new ComboBox { Bounds = new Rectangle(15, 228, 310, 24), DropDownStyle = ComboBoxStyle.DropDownList };
+            cbGift.Items.Add("Без детали");
+            foreach (var c in catalog) cbGift.Items.Add(c.Name);
+            cbGift.SelectedIndex = 0;
+
+            Button bGen = new Button { Text = "🔑 Скопировать строку для promos.txt", Bounds = new Rectangle(15, 264, 310, 34), BackColor = Color.DarkOrchid, FlatStyle = FlatStyle.Flat };
+            bGen.Click += (s, e) => {
+                if (!CheckDevPass(tbPass.Text)) return;
+                string pCode = tbNewPromo.Text.Trim().ToUpper();
+                if (string.IsNullOrEmpty(pCode)) return;
+                string gift = cbGift.SelectedIndex > 0 ? cbGift.SelectedItem.ToString() : "";
+                using (var sha = System.Security.Cryptography.SHA256.Create())
+                {
+                    string pHash = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(pCode))).Replace("-", "");
+                    string line = string.Format("{0}={1}|{2}", pHash, tbSum.Text.Trim(), gift);
+                    Clipboard.SetText(line);
+                    MessageBox.Show("Скопировано в буфер обмена:\n\n" + line + "\n\nВставь (Ctrl+V) в promos.txt на GitHub!", "Хеш промокода готов");
+                }
+            };
+
+            df.Controls.AddRange(new Control[] { l1, tbPass, l2, tbSum, bOk, l3, tbNewPromo, l4, cbGift, bGen });
             df.ShowDialog(this);
+        }
+
+        bool CheckDevPass(string input)
+        {
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+            {
+                string hash = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(input))).Replace("-", "");
+                if (hash != "110C0FEF5C163D5E2BCC29251B2C3D699FC38BDE068C60E5C4C895FC67BFDD5C")
+                {
+                    MessageBox.Show("Неверный пароль!", "Доступ запрещён");
+                    return false;
+                }
+                return true;
+            }
         }
 
         void BuildMenu()
@@ -179,7 +222,7 @@ List<string> lines = new List<string>();
             pnlMenu.Dock = DockStyle.Fill;
             pnlMenu.BackColor = Color.FromArgb(14, 17, 22);
             Label title = new Label { Text = "PC OVERCLOCK & SMASH SIMULATOR", Bounds = new Rectangle(120, 50, 800, 55), Font = new Font("Segoe UI", 26f, FontStyle.Bold), ForeColor = Color.FromArgb(118, 185, 0), TextAlign = ContentAlignment.MiddleCenter };
-            Label sub = new Label { Text = "ВЕРСИЯ 0.0.2.2  |  ПРОМОКОДЫ И АВТОСОХРАНЕНИЕ", Bounds = new Rectangle(120, 108, 800, 28), Font = new Font("Consolas", 11f), ForeColor = Color.Silver, TextAlign = ContentAlignment.MiddleCenter };
+            Label sub = new Label { Text = "ВЕРСИЯ 0.0.2.4  |  ПРОМОКОДЫ И АВТОСОХРАНЕНИЕ", Bounds = new Rectangle(120, 108, 800, 28), Font = new Font("Consolas", 11f), ForeColor = Color.Silver, TextAlign = ContentAlignment.MiddleCenter };
             pnlMenu.Controls.AddRange(new Control[] { title, sub });
 
             AddMenuBtn("▶  ИГРАТЬ", 380, 160, Color.SeaGreen, () => { pnlMenu.Visible = false; pnlGame.Visible = true; if (soundOn) SystemSounds.Asterisk.Play(); });
@@ -188,7 +231,7 @@ List<string> lines = new List<string>();
             AddMenuBtn("🎁  ПРОМОКОД", 380, 268, Color.DarkOrchid, () => OpenPromo());
             AddMenuBtn("⭐  ОТЗЫВЫ ИГРОКОВ", 380, 322, Color.RoyalBlue, () => OpenReviews());
             AddMenuBtn("🔄  СБРОС ПРОГРЕССА", 380, 376, Color.DarkGoldenrod, () => ResetSave());
-            AddMenuBtn("ℹ  ОБ ИГРЕ", 380, 430, Color.DarkSlateBlue, () => MessageBox.Show("PC Overclock & Smash Simulator v0.0.2.2\n\n• Прогресс автоматически сохраняется и переносится между версиями\n• Система одноразовых промокодов\n• Магазин комплектующих, разгон и разрушения", "Об игре"));
+            AddMenuBtn("ℹ  ОБ ИГРЕ", 380, 430, Color.DarkSlateBlue, () => MessageBox.Show("PC Overclock & Smash Simulator v0.0.2.3\n\n• Прогресс автоматически сохраняется и переносится между версиями\n• Система одноразовых промокодов\n• Магазин комплектующих, разгон и разрушения", "Об игре"));
             AddMenuBtn("✖  ВЫХОД", 380, 484, Color.Firebrick, () => { SaveGame(); Close(); });
         }
 
@@ -200,32 +243,72 @@ List<string> lines = new List<string>();
             return b;
         }
 
-void OpenPromo()
-{
-    Form pf = new Form { Text = "Активация промокода", Size = new Size(340, 165), BackColor = Color.FromArgb(20, 24, 30), ForeColor = Color.White, StartPosition = FormStartPosition.CenterParent };
-    Label l1 = new Label { Text = "Введите промокод из ТГ канала :", Bounds = new Rectangle(15, 15, 295, 20) };
-    TextBox tbCode = new TextBox { Bounds = new Rectangle(15, 40, 295, 24) };
-    Button bAct = new Button { Text = "Активировать", Bounds = new Rectangle(15, 76, 295, 32), BackColor = Color.DarkOrchid, FlatStyle = FlatStyle.Flat };
-    bAct.Click += (s, e) => {
-        string code = tbCode.Text.Trim().ToUpper();
-        if (usedPromos.Contains(code)) { MessageBox.Show("Этот промокод уже активирован!"); return; }
-        int bonus = 0;
-        if (code == "OVERVOLT2026") bonus = 15000;
-        else if (code == "SMASH10K") bonus = 10000;
-        if (bonus > 0)
+        void OpenPromo()
         {
-            usedPromos.Add(code);
-            money += bonus;
-            lblMoney.Text = string.Format("Баланс: {0:N0} ₽", money);
-            SaveGame();
-            MessageBox.Show(string.Format("Промокод активирован! Начислено +{0:N0} ₽", bonus), "Успех");
-            pf.Close();
+            Form pf = new Form { Text = "Активация промокода", Size = new Size(340, 165), BackColor = Color.FromArgb(20, 24, 30), ForeColor = Color.White, StartPosition = FormStartPosition.CenterParent };
+            Label l1 = new Label { Text = "Введите промокод из тг канала / новостей:", Bounds = new Rectangle(15, 15, 295, 20) };
+            TextBox tbCode = new TextBox { Bounds = new Rectangle(15, 40, 295, 24) };
+            Button bAct = new Button { Text = "Активировать", Bounds = new Rectangle(15, 76, 295, 32), BackColor = Color.DarkOrchid, FlatStyle = FlatStyle.Flat };
+            bAct.Click += (s, e) => {
+                string code = tbCode.Text.Trim().ToUpper();
+                if (string.IsNullOrEmpty(code)) return;
+                if (usedPromos.Contains(code)) { MessageBox.Show("Этот промокод уже активирован!"); return; }
+
+                int bonus = 0;
+                string giftPartName = "";
+                bool found = false;
+
+                try
+                {
+                    System.Net.ServicePointManager.SecurityProtocol = (System.Net.SecurityProtocolType)3072;
+                    using (var sha = System.Security.Cryptography.SHA256.Create())
+                    using (var wc = new System.Net.WebClient { Encoding = Encoding.UTF8 })
+                    {
+                        string codeHash = BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(code))).Replace("-", "");
+                        string data = wc.DownloadString("https://raw.githubusercontent.com/lbvf06560-spec/pc-overclock-smash-simulator/main/promos.txt");
+                        foreach (string line in data.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                        {
+                            string[] kv = line.Split('=');
+                            if (kv.Length == 2 && kv[0].Trim().ToUpper() == codeHash)
+                            {
+                                found = true;
+                                string[] rewards = kv[1].Split('|');
+                                int.TryParse(rewards[0].Trim(), out bonus);
+                                if (rewards.Length > 1) giftPartName = rewards[1].Trim();
+                            }
+                        }
+                    }
+                }
+                catch { MessageBox.Show("Не удалось связаться с сервером промокодов. Проверьте интернет!"); return; }
+
+                if (found)
+                {
+                    usedPromos.Add(code);
+                    string msg = "Промокод активирован!\n";
+                    if (bonus > 0)
+                    {
+                        money += bonus;
+                        lblMoney.Text = string.Format("Баланс: {0:N0} ₽", money);
+                        msg += string.Format("• Начислено: +{0:N0} ₽\n", bonus);
+                    }
+                    if (!string.IsNullOrEmpty(giftPartName))
+                    {
+                        var item = catalog.FirstOrDefault(x => x.Name.Equals(giftPartName, StringComparison.OrdinalIgnoreCase));
+                        if (item != null)
+                        {
+                            owned.Add(item);
+                            msg += "• Добавлено на склад: " + item.Name + "\n";
+                        }
+                    }
+                    SaveGame();
+                    MessageBox.Show(msg, "Подарок получен!");
+                    pf.Close();
+                }
+                else MessageBox.Show("Неверный промокод или он уже неактивен!");
+            };
+            pf.Controls.AddRange(new Control[] { l1, tbCode, bAct });
+            pf.ShowDialog(this);
         }
-        else MessageBox.Show("Неверный промокод!");
-    };
-    pf.Controls.AddRange(new Control[] { l1, tbCode, bAct });
-    pf.ShowDialog(this);
-}
 
         void OpenReviews()
         {
